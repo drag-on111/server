@@ -34,6 +34,7 @@ python simple_server.py
 # or
 py simple_server.py
 ```
+By default: 127.0.0.1:8000
 ## Routes
 - ***For Flask***
     - '/' - main page
