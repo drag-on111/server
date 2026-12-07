@@ -32,24 +32,13 @@ def validate(values):
         if re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', values['email']) is None:
             errors['email'] = 'Перевірте формат електронної адреси.'
 
-        if 'quantity' not in errors:
-            number = values['quantity']
+    if 'quantity' not in errors:
+        number = values['quantity']
         if re.fullmatch(r'[0-9]+', number) is None:
             errors['quantity'] = 'Використовуйте лише цифри від 0 до 9.'
         elif not 1 <= int(number) <= 100:
             errors['quantity'] = 'Допустимий діапазон: від 1 до 100.'
     return errors
-
-SUBMISSIONS = Path(app.instance_path) / 'submissions'
-
-def save_submission(values):
-    SUBMISSIONS.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now(timezone.utc).strftime('%Y-%m-%d_%H-%M-%S_%f')
-    filename = f'submission_{stamp}_{uuid4().hex}.txt'
-    with (SUBMISSIONS / filename).open('x', encoding='utf-8') as output:
-        for field, label in LABELS.items():
-            output.write(f'{label}: {values[field]}\n')
-    return filename
 
 @app.route('/form', methods=['GET', 'POST'])
 def form():
@@ -62,7 +51,6 @@ def form():
             for field in LABELS
         }
         errors = validate(values)
-
         if not errors:
             try:
                 filename = save_submission(values)
@@ -70,11 +58,21 @@ def form():
                 app.logger.exception('Не вдалося зберегти відправлення')
                 errors['_storage'] = 'Не вдалося зберегти дані. Спробуйте пізніше.'
                 return render_template('form.html', values=values, errors=errors, labels=LABELS), 500
-
             return redirect(url_for('result', filename=filename, **values), code=303)
-
     status = 422 if errors else 200
     return render_template('form.html', values=values, errors=errors, labels=LABELS), status
+
+SUBMISSIONS = Path(app.instance_path) / 'submissions'
+
+def save_submission(values):
+    SUBMISSIONS.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime('%Y-%m-%d_%H-%M-%S_%f')
+    filename = f'submission_{stamp}_{uuid4().hex}.txt'
+    with (SUBMISSIONS / filename).open('x', encoding='utf-8') as output:
+        for field, label in LABELS.items():
+            output.write(f'{label}: {values[field]}\n')
+    return filename
+
 @app.get('/result')
 def result():
     values = {field: request.args.get(field, '') for field in LABELS}
