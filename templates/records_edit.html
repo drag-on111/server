@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <link rel="stylesheet" href="{{ url_for('templates', filename='style.css') }}">
+  <meta charset="utf-8">
+  <title>Редагування оцінок студента</title>
+</head>
+<body>
+  <p><a href="{{ url_for('subjects_menu') }}">← До списку дисциплін</a></p>
+  <h1>Редагування оцінок студента</h1>
+
+  {% with messages = get_flashed_messages() %}
+    {% if messages %}
+      <ul class="messages">
+        {% for message in messages %}
+          <li>{{ message }}</li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+  {% endwith %}
+
+  {% if students %}
+    <form method="get" action="{{ url_for('records_edit') }}">
+      <label for="student_id">Оберіть студента:</label>
+      <select id="student_id" name="student_id" onchange="this.form.submit()">
+        {% for s in students %}
+          <option
+            value="{{ s.id }}"
+            {% if student and s.id == student.id %}selected{% endif %}
+          >
+            {{ s.name }}
+          </option>
+        {% endfor %}
+      </select>
+      <noscript><button type="submit">Показати</button></noscript>
+    </form>
+  {% endif %}
+
+  {% if student %}
+    <h2>Оцінки студента: {{ student.name }}</h2>
+
+    {% if points_rows %}
+      <table border="1" cellpadding="6">
+        <thead>
+          <tr>
+            <th>№</th>
+            <th>Дисципліна</th>
+            <th>Семестр</th>
+            <th>Оцінка</th>
+            <th>Дії</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in points_rows %}
+            <tr>
+              <td>{{ loop.index }}</td>
+              <td>
+                <select name="course_id" form="form-{{ row.point_id }}" required>
+                  {% for course in courses %}
+                    <option
+                      value="{{ course.id }}"
+                      {% if course.id == row.id_course %}selected{% endif %}
+                    >
+                      {{ course.title }}
+                    </option>
+                  {% endfor %}
+                </select>
+              </td>
+              <td>{{ row.semester }}</td>
+              <td>
+                <input
+                  type="number"
+                  name="value"
+                  step="any"
+                  min="0"
+                  form="form-{{ row.point_id }}"
+                  value="{{ row.value if row.value is not none else '' }}"
+                  placeholder="—"
+                >
+              </td>
+              <td>
+                <form
+                  id="form-{{ row.point_id }}"
+                  method="post"
+                  action="{{ url_for('records_edit') }}"
+                  style="display: inline;"
+                >
+                  <input type="hidden" name="action" value="update_point">
+                  <input type="hidden" name="student_id" value="{{ student.id }}">
+                  <input type="hidden" name="point_id" value="{{ row.point_id }}">
+                  <button type="submit">Зберегти</button>
+                </form>
+
+                <form
+                  method="post"
+                  action="{{ url_for('records_edit') }}"
+                  style="display: inline;"
+                  onsubmit="return confirm('Видалити оцінку з дисципліни «{{ row.course_title|e }}»?');"
+                >
+                  <input type="hidden" name="action" value="delete_point">
+                  <input type="hidden" name="student_id" value="{{ student.id }}">
+                  <input type="hidden" name="point_id" value="{{ row.point_id }}">
+                  <button type="submit">Видалити</button>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p>У цього студента ще немає оцінок.</p>
+    {% endif %}
+  {% else %}
+    <p>Студентів у базі не знайдено.</p>
+  {% endif %}
+</body>
+</html>

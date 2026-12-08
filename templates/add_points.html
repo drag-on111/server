@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <link rel="stylesheet" href="{{ url_for('templates', filename='style.css') }}">
+  <meta charset="utf-8">
+  <title>Внесення оцінки</title>
+</head>
+<body>
+  <p><a href="{{ url_for('subjects_menu') }}"> До списку дисциплін</a></p>
+  <h1>Внесення оцінки</h1>
+
+  {% with messages = get_flashed_messages() %}
+    {% if messages %}
+      <ul class="messages">
+        {% for message in messages %}
+          <li>{{ message }}</li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+  {% endwith %}
+
+  <form method="post" action="{{ url_for('add_points') }}">
+    <p>
+      <label for="student_id">Студент:</label><br>
+      <select id="student_id" name="student_id" required>
+        <option value="" disabled selected>Оберіть студента</option>
+        {% for student in students %}
+          <option value="{{ student.id }}">{{ student.name }}</option>
+        {% endfor %}
+      </select>
+    </p>
+
+    <p>
+      <label for="course_id">Дисципліна:</label><br>
+      <select id="course_id" name="course_id" required>
+        <option value="" disabled selected>Оберіть дисципліну</option>
+        {% for course in courses %}
+          <option value="{{ course.id }}">
+            {{ course.title }} (семестр {{ course.semester }})
+          </option>
+        {% endfor %}
+      </select>
+    </p>
+
+    <p>
+      <label for="value">Оцінка (бал):</label><br>
+      <input
+        id="value"
+        name="value"
+        type="number"
+        step="any"
+        min="0"
+        placeholder="Наприклад, 85 або залиште порожнім для NULL"
+      >
+    </p>
+
+    <button type="submit">Зберегти оцінку</button>
+  </form>
+</body>
+</html>

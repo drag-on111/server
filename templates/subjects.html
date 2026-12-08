@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <link rel="stylesheet" href="{{ url_for('templates', filename='style.css') }}">
+  <meta charset="utf-8">
+  <title>Дисципліни</title>
+</head>
+<body>
+  <h1>Дисципліни</h1>
+  {% if subjects %}
+    <ul class="subject-list">
+      {% for subject in subjects %}
+        <li class="subject-item">
+          <span>{{ subject.title }}</span>
+          <a href="{{ url_for('subject_rating', course_id=subject.id) }}">Переглянути оцінки</a>
+        </li>
+      {% endfor %}
+    </ul>
+    <h4><a href="{{ url_for('add_points') }}">Додавання оцінки</a></h4>
+    <h4><a href="{{ url_for('subjects_average') }}">Середні оцінки</a></h4>
+    <h4><a href="{{ url_for('subjects_ects') }}">Оцінки за ECTS</a></h4>
+    <h4><a href="{{ url_for('records_edit') }}">Змінити оцінки</a></h4>
+
+  {% else %}
+    <p>Список дисциплін порожній.</p>
+  {% endif %}
+</body>
+</html>

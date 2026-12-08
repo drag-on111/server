@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <link rel="stylesheet" href="{{ url_for('templates', filename='style.css') }}">
+  <meta charset="utf-8">
+  <title>Студенти та оцінки</title>
+</head>
+<body>
+  <h1>Студенти</h1>
+  {% if students %}
+    <ul class="student-list">
+      {% for student in students %}
+        <li class="student-item">
+          <span>{{ student.name }}</span>
+          <a href="{{ url_for('student_points', student_id=student.id) }}">Переглянути оцінки →</a>
+        </li>
+      {% endfor %}
+    </ul>
+    <h4><a href="{{ url_for('students_ects_by_semester') }}">Оцінки за ECTS</a></h4>
+  {% else %}
+    <p>Список студентів порожній.</p>
+  {% endif %}
+</body>
+</html>

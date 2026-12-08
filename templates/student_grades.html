@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <title>Оцінки — {{ student.name }}</title>
+</head>
+<body>
+  <p><a href="{{ url_for('students_menu') }}">← Назад до списку студентів</a></p>
+  <h1>Оцінки: {{ student.name }}</h1>
+
+  {% if grades %}
+    <table border="1" cellpadding="6">
+      <thead>
+        <tr>
+          <th>Курс</th>
+          <th>Семестр</th>
+          <th>Бал</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for g in grades %}
+          <tr>
+            <td>{{ g.course_title }}</td>
+            <td>{{ g.semester }}</td>
+            <td>{{ g.value if g.value is not none else '—' }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p>Для цього студента ще немає записів про бали.</p>
+  {% endif %}
+</body>
+</html>

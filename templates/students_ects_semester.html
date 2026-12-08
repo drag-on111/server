@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <link rel="stylesheet" href="{{ url_for('templates', filename='style.css') }}">
+  <meta charset="utf-8">
+  <title>ECTS по студентах і семестрах</title>
+</head>
+<body>
+  <p><a href="{{ url_for('subjects_menu') }}">← До списку дисциплін</a></p>
+  <h1>Кількість оцінок за шкалою ECTS по кожному студенту та семестру</h1>
+
+  {% if rows %}
+    <table border="1" cellpadding="6">
+      <thead>
+        <tr>
+          <th>Студент</th>
+          <th>Семестр</th>
+          <th>A</th>
+          <th>B</th>
+          <th>C</th>
+          <th>D</th>
+          <th>E</th>
+          <th>FX</th>
+          <th>F</th>
+          <th>Усього оцінок</th>
+          <th>Картка студента</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+          <tr>
+            <td>{{ row.student_name }}</td>
+            <td>{{ row.semester }}</td>
+            <td>{{ row.ects_a or 0 }}</td>
+            <td>{{ row.ects_b or 0 }}</td>
+            <td>{{ row.ects_c or 0 }}</td>
+            <td>{{ row.ects_d or 0 }}</td>
+            <td>{{ row.ects_e or 0 }}</td>
+            <td>{{ row.ects_fx or 0 }}</td>
+            <td>{{ row.ects_f or 0 }}</td>
+            <td>{{ row.graded_count }}</td>
+            <td>
+              <a href="{{ url_for('student_points', student_id=row.student_id) }}">
+                Оцінки →
+              </a>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p>Дані про оцінки за семестрами відсутні.</p>
+  {% endif %}
+</body>
+</html>

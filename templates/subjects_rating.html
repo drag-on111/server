@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <link rel="stylesheet" href="{{ url_for('templates', filename='style.css') }}">
+  <meta charset="utf-8">
+  <title>Рейтинг — {{ subject.title }}</title>
+</head>
+<body>
+  <p><a href="{{ url_for('subjects_menu') }}">← Назад до списку дисциплін</a></p>
+  <h1>Рейтинговий список: {{ subject.title }} ({{ subject.semester }} семестр)</h1>
+
+  {% if rating %}
+    <table border="1" cellpadding="6">
+      <thead>
+        <tr>
+          <th>№</th>
+          <th>Студент</th>
+          <th>Бал</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rating %}
+          <tr>
+            <td>{{ loop.index }}</td>
+            <td>
+              <a href="{{ url_for('student_points', student_id=row.student_id) }}">
+                {{ row.student_name }}
+              </a>
+            </td>
+            <td>{{ row.value if row.value is not none else '—' }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p>Для цієї дисципліни ще немає оцінок.</p>
+  {% endif %}
+</body>
+</html>
