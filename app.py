@@ -16,7 +16,9 @@ LABELS = {
 'quantity': 'Кількість учасників',
 'topic': 'Тема участі',
 }
+
 LIMITS = {'name': 80, 'email': 254, 'quantity': 3, 'topic': 200}
+app.config['DATABASE'] = Path(app.root_path) / 'points.db'
 
 def validate(values):
     errors = {}
@@ -102,9 +104,6 @@ def templates(filename):
     else:
         return send_from_directory("templates", filename)
 
-
-app.config['DATABASE'] = Path(app.root_path) / 'points.db'
-
 def get_db():
     if 'db' not in g:
         path = Path(app.config['DATABASE']).resolve()
@@ -181,6 +180,7 @@ def subjects_menu():
         "SELECT id, title FROM course ORDER BY title"
     ).fetchall()
     return render_template("subjects.html", subjects=subjects)
+
 @app.get("/records/subjects/<int:course_id>/rating")
 def subject_rating(course_id):
     db = get_db()
@@ -208,7 +208,7 @@ def subject_rating(course_id):
     ).fetchall()
     return render_template("subjects_rating.html", subject=subject, rating=rating)
 
-@app.route("/records/points/add", methods=["GET", "POST"])
+@app.route("/records/add", methods=["GET", "POST"])
 def add_points():
     db = get_db()
     if request.method == "POST":
@@ -276,7 +276,6 @@ def subjects_average():
         ORDER BY c.semester, c.title
         """
     ).fetchall()
-
     return render_template("subjects_average.html", averages=averages)
 
 @app.get("/records/subjects/ects")
@@ -302,7 +301,6 @@ def subjects_ects():
         ORDER BY c.semester, c.title
         """
     ).fetchall()
-
     return render_template("subjects_ects.html", rows=rows)
 
 @app.get("/records/students/ects-by-semester")
@@ -329,46 +327,38 @@ def students_ects_by_semester():
         ORDER BY s.name ASC, c.semester ASC
         """
     ).fetchall()
-
     return render_template("students_ects_semester.html", rows=rows)
 
 @app.route("/records/edit", methods=["GET", "POST"])
 def records_edit():
     db = get_db()
-
     students = db.execute(
         "SELECT id, name FROM student ORDER BY name ASC"
     ).fetchall()
     courses = db.execute(
         "SELECT id, title, semester FROM course ORDER BY semester ASC, title ASC"
     ).fetchall()
-
     raw_student_id = (
         request.form.get("student_id")
         if request.method == "POST"
         else request.args.get("student_id")
     )
-
     student_id = None
     if raw_student_id and raw_student_id.strip().isdigit():
         student_id = int(raw_student_id.strip())
     elif students:
         student_id = students[0]["id"]
-
     student = None
     if student_id is not None:
         student = db.execute(
             "SELECT id, name FROM student WHERE id = ?",
             (student_id,),
         ).fetchone()
-
     if student is None and students:
         student = students[0]
         student_id = student["id"]
-
     if request.method == "POST":
         action = request.form.get("action", "").strip()
-
         if action == "delete_point":
             raw_point_id = request.form.get("point_id", "").strip()
             try:
@@ -376,30 +366,24 @@ def records_edit():
             except ValueError:
                 flash("Некоректний ID оцінки для видалення.")
                 return redirect(url_for("records_edit", student_id=student_id))
-
             point = db.execute(
                 "SELECT id FROM points WHERE id = ? AND id_student = ?",
                 (point_id, student_id),
             ).fetchone()
-
             if point is None:
                 flash("Оцінку не знайдено.")
                 return redirect(url_for("records_edit", student_id=student_id))
-
             db.execute(
                 "DELETE FROM points WHERE id = ? AND id_student = ?",
                 (point_id, student_id),
             )
             db.commit()
-
             flash("Оцінку видалено.")
-            return redirect(url_for("records_edit", student_id=student_id))
-
+            return redirect(url_for("records_edit", student_id=student_id), code=303)
         if action == "update_point":
             raw_point_id = request.form.get("point_id", "").strip()
             raw_course_id = request.form.get("course_id", "").strip()
             raw_value = request.form.get("value", "").strip()
-
             try:
                 point_id = int(raw_point_id)
                 course_id = int(raw_course_id)
@@ -407,11 +391,9 @@ def records_edit():
             except ValueError:
                 flash("Некоректні дані: перевірте дисципліну та значення оцінки.")
                 return redirect(url_for("records_edit", student_id=student_id))
-
             if value is not None and value < 0:
                 flash("Оцінка не може бути від'ємною.")
                 return redirect(url_for("records_edit", student_id=student_id))
-
             point = db.execute(
                 "SELECT id FROM points WHERE id = ? AND id_student = ?",
                 (point_id, student_id),
@@ -420,11 +402,9 @@ def records_edit():
                 "SELECT id FROM course WHERE id = ?",
                 (course_id,),
             ).fetchone()
-
             if point is None or course is None:
                 flash("Запис оцінки або дисципліну не знайдено.")
                 return redirect(url_for("records_edit", student_id=student_id))
-
             duplicate = db.execute(
                 """
                 SELECT id FROM points
@@ -432,11 +412,9 @@ def records_edit():
                 """,
                 (student_id, course_id, point_id),
             ).fetchone()
-
             if duplicate is not None:
                 flash("У цього студента вже є оцінка з обраної дисципліни.")
                 return redirect(url_for("records_edit", student_id=student_id))
-
             db.execute(
                 """
                 UPDATE points
@@ -446,10 +424,8 @@ def records_edit():
                 (course_id, value, point_id, student_id),
             )
             db.commit()
-
             flash("Оцінку успішно оновлено.")
-            return redirect(url_for("records_edit", student_id=student_id))
-
+            return redirect(url_for("records_edit", student_id=student_id),code=303)
     points_rows = []
     if student is not None:
         points_rows = db.execute(
@@ -467,117 +443,12 @@ def records_edit():
             """,
             (student["id"],),
         ).fetchall()
-
     return render_template(
         "records_edit.html",
         students=students,
         courses=courses,
         student=student,
         points_rows=points_rows,
-    )
-
-
-@app.route("/edit", methods=["GET", "POST"])
-def edit_points():
-    db = get_db()
-
-    raw_point_id = (
-        request.form.get("point_id")
-        if request.method == "POST"
-        else request.args.get("point_id")
-    )
-
-    try:
-        point_id = int((raw_point_id or "").strip())
-    except ValueError:
-        flash("Не вказано або некоректно вказано ID оцінки.")
-        return redirect(url_for("records_edit"))
-
-    point = db.execute(
-        """
-        SELECT id, id_student, id_course, value
-        FROM points
-        WHERE id = ?
-        """,
-        (point_id,),
-    ).fetchone()
-
-    if point is None:
-        abort(404)
-
-    if request.method == "POST":
-        action = request.form.get("action", "update").strip()
-
-        if action == "delete":
-            db.execute("DELETE FROM points WHERE id = ?", (point_id,))
-            db.commit()
-            flash("Оцінку видалено.")
-            return redirect(url_for("records_edit", student_id=point["id_student"]))
-
-        raw_student_id = request.form.get("student_id", "").strip()
-        raw_course_id = request.form.get("course_id", "").strip()
-        raw_value = request.form.get("value", "").strip()
-
-        try:
-            student_id = int(raw_student_id)
-            course_id = int(raw_course_id)
-            value = float(raw_value) if raw_value != "" else None
-        except ValueError:
-            flash("Некоректні дані: перевірте студента, дисципліну та значення оцінки.")
-            return redirect(url_for("edit_points", point_id=point_id))
-
-        if value is not None and value < 0:
-            flash("Оцінка не може бути від'ємною.")
-            return redirect(url_for("edit_points", point_id=point_id))
-
-        student_exists = db.execute(
-            "SELECT 1 FROM student WHERE id = ?", (student_id,)
-        ).fetchone()
-        course_exists = db.execute(
-            "SELECT 1 FROM course WHERE id = ?", (course_id,)
-        ).fetchone()
-
-        if student_exists is None or course_exists is None:
-            flash("Обраного студента або дисципліну не знайдено.")
-            return redirect(url_for("edit_points", point_id=point_id))
-
-        duplicate = db.execute(
-            """
-            SELECT id FROM points
-            WHERE id_student = ? AND id_course = ? AND id != ?
-            """,
-            (student_id, course_id, point_id),
-        ).fetchone()
-
-        if duplicate is not None:
-            flash("Запис для цього студента та цієї дисципліни вже існує.")
-            return redirect(url_for("edit_points", point_id=point_id))
-
-        db.execute(
-            """
-            UPDATE points
-            SET id_student = ?, id_course = ?, value = ?
-            WHERE id = ?
-            """,
-            (student_id, course_id, value, point_id),
-        )
-        db.commit()
-
-        flash("Оцінку успішно оновлено.")
-        return redirect(url_for("records_edit", student_id=student_id))
-
-    students = db.execute(
-        "SELECT id, name FROM student ORDER BY name ASC"
-    ).fetchall()
-    courses = db.execute(
-        "SELECT id, title, semester FROM course ORDER BY semester ASC, title ASC"
-    ).fetchall()
-
-    return render_template(
-        "edit_points.html",
-        point=point,
-        students=students,
-        courses=courses,
     )
 
 if __name__ == "__main__":
