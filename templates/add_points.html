@@ -5,7 +5,19 @@
   <meta charset="utf-8">
   <title>Внесення оцінки</title>
 </head>
+<nav>
+    {% if g.user %}
+    <p>Користувач: {{ g.user['username'] }}</p>
+    <form method="post" action="{{ url_for('logout') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit">Вийти</button>
+    </form>
+    {% else %}
+    <a href="{{ url_for('login') }}">Увійти</a>
+    {% endif %}
+</nav>
 <body>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <p><a href="{{ url_for('subjects_menu') }}"> До списку дисциплін</a></p>
   <h1>Внесення оцінки</h1>
 

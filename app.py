@@ -6,6 +6,14 @@ from pathlib import Path
 from uuid import uuid4
 import sqlite3
 
+import secrets
+from functools import wraps
+from threading import RLock
+from time import time
+from flask import abort, g, redirect, render_template, request, url_for
+from werkzeug.security import check_password_hash
+
+
 app = Flask(__name__)
 app.secret_key = "web-test"
 app.config['MAX_CONTENT_LENGTH'] = 16 * 1024
@@ -19,6 +27,27 @@ LABELS = {
 
 LIMITS = {'name': 80, 'email': 254, 'quantity': 3, 'topic': 200}
 app.config['DATABASE'] = Path(app.root_path) / 'points.db'
+
+def login_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if g.user is None:
+            return redirect(url_for("login"), code=303)
+        if request.method not in {"GET", "HEAD", "OPTIONS"}:
+            require_csrf()
+        return view(*args, **kwargs)
+    return wrapped
+
+@app.post("/logout")
+@login_required
+def logout():
+    remove_session(g.sid)
+    response = redirect(url_for("index"), code=303)
+    response.delete_cookie(
+        COOKIE_NAME, path="/", httponly=True,
+        secure=app.config["SESSION_COOKIE_SECURE"], samesite="Lax",
+    )
+    return response
 
 def validate(values):
     errors = {}
@@ -84,14 +113,18 @@ def result():
 
 @app.route("/")
 def index():
-    return "<h1>Привіт із Flask!</h1>"
+    return render_template("navigation.html")
 
 @app.route("/info")
 def info():
     return "Це інформаційний маршрут Flask.\n/ - головна сторінка\n/info - інформаційна сторінка, Ви зараз тут\n/hello/<name> - привітання за введеним вменем", 200, {
     "Content-Type": "text/plain; charset=utf-8"
     }
-    
+
+#@app.route("/nav")
+#def navigation():
+#    return render_template("navigation.html")
+
 app.jinja_env.autoescape = select_autoescape (["html", "htm", "xml", "j2"])
 @app.route("/hello/<name>")
 def hello(name):
@@ -209,6 +242,7 @@ def subject_rating(course_id):
     return render_template("subjects_rating.html", subject=subject, rating=rating)
 
 @app.route("/records/add", methods=["GET", "POST"])
+@login_required
 def add_points():
     db = get_db()
     if request.method == "POST":
@@ -330,6 +364,7 @@ def students_ects_by_semester():
     return render_template("students_ects_semester.html", rows=rows)
 
 @app.route("/records/edit", methods=["GET", "POST"])
+@login_required
 def records_edit():
     db = get_db()
     students = db.execute(
@@ -450,6 +485,108 @@ def records_edit():
         student=student,
         points_rows=points_rows,
     )
+
+COOKIE_NAME = "session_id"
+SESSION_TTL = 30 * 60
+sessions = {}
+sessions_lock = RLock()
+# Лише для локального навчального HTTP; для HTTPS задайте True.
+app.config["SESSION_COOKIE_SECURE"] = False
+
+def create_session(user_id=None):
+    sid = secrets.token_urlsafe(32)
+    state = {
+        "user_id": user_id,
+        "csrf_token": secrets.token_urlsafe(32),
+        "expires_at": time() + SESSION_TTL,
+    }
+    with sessions_lock:
+        sessions[sid] = state
+    return sid, state.copy()
+
+def remove_session(sid):
+    with sessions_lock:
+        sessions.pop(sid, None)
+
+def set_session_cookie(response, sid):
+    response.set_cookie(
+        COOKIE_NAME, sid, max_age=SESSION_TTL,
+        httponly=True, secure=app.config["SESSION_COOKIE_SECURE"],
+        samesite="Lax", path="/",
+    )
+
+@app.before_request
+def load_current_user():
+    g.sid = request.cookies.get(COOKIE_NAME)
+    g.auth_session = None
+    g.user = None
+    now = time()
+    with sessions_lock:
+        expired = [sid for sid, state in sessions.items()
+            if state["expires_at"] <= now]
+
+        for sid in expired:
+            sessions.pop(sid, None)
+        state = sessions.get(g.sid)
+        if state is not None:
+            g.auth_session = state.copy()
+    if g.auth_session and g.auth_session["user_id"] is not None:
+        g.user = get_db().execute(
+            "SELECT id, username FROM users WHERE id = ?",
+            (g.auth_session["user_id"],),
+        ).fetchone()
+        if g.user is None:
+            remove_session(g.sid)
+            g.auth_session = None
+
+@app.context_processor
+def session_template_data():
+    return {
+        "csrf_token": (g.auth_session["csrf_token"]
+            if g.auth_session else "")
+    }
+
+@app.after_request
+def prevent_sensitive_caching(response):
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+def require_csrf():
+    token = request.form.get("csrf_token", "")
+    if (not g.auth_session or not token or not token.isascii()
+            or not secrets.compare_digest(
+                token, g.auth_session["csrf_token"])):
+        abort(403)
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if request.method == "GET":
+        new_sid = None
+        if g.auth_session is None:
+            new_sid, g.auth_session = create_session()
+        response = app.make_response(render_template("login.html", error=None))
+        if new_sid:
+            set_session_cookie(response, new_sid)
+        return response
+
+    require_csrf()
+    username = request.form.get("username", "").strip()
+    password = request.form.get("password", "")
+    user = get_db().execute(
+        "SELECT id, username, password_hash FROM users WHERE username = ?",
+        (username,),
+    ).fetchone()
+    if (not username or not password or user is None
+         or not check_password_hash(user["password_hash"], password)):
+        return render_template(
+            "login.html", error="Неправильний логін або пароль"
+        ), 401
+
+    remove_session(g.sid)
+    sid, _ = create_session(user["id"])
+    response = redirect(url_for("index"), code=303)
+    set_session_cookie(response, sid)
+    return response
 
 if __name__ == "__main__":
     app.run(host='0.0.0.0', debug=True)
