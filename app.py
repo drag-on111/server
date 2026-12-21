@@ -5,18 +5,119 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 import sqlite3
-
 import secrets
 from functools import wraps
 from threading import RLock
 from time import time
-from flask import abort, g, redirect, render_template, request, url_for
 from werkzeug.security import check_password_hash
+import os
 
 
 app = Flask(__name__)
-app.secret_key = "web-test"
+app.secret_key = os.getenv("SECRET_KEY", "web-test")
 app.config['MAX_CONTENT_LENGTH'] = 16 * 1024
+
+COOKIE_NAME = "session_id"
+SESSION_TTL = 30 * 60
+sessions = {}
+sessions_lock = RLock()
+app.config["SESSION_COOKIE_SECURE"] = (
+    os.getenv("SESSION_COOKIE_SECURE", "0").lower().strip() in {"1", "true", "yes"}
+)
+def create_session(user_id=None):
+    sid = secrets.token_urlsafe(32)
+    state = {
+        "user_id": user_id,
+        "csrf_token": secrets.token_urlsafe(32),
+        "expires_at": time() + SESSION_TTL,
+    }
+    with sessions_lock:
+        sessions[sid] = state
+    return sid, state.copy()
+
+def remove_session(sid):
+    with sessions_lock:
+        sessions.pop(sid, None)
+
+def set_session_cookie(response, sid):
+    response.set_cookie(
+        COOKIE_NAME, sid, max_age=SESSION_TTL,
+        httponly=True, secure=app.config["SESSION_COOKIE_SECURE"],
+        samesite="Lax", path="/",
+    )
+
+@app.before_request
+def load_current_user():
+    g.sid = request.cookies.get(COOKIE_NAME)
+    g.auth_session = None
+    g.user = None
+    now = time()
+    with sessions_lock:
+        expired = [sid for sid, state in sessions.items()
+            if state["expires_at"] <= now]
+
+        for sid in expired:
+            sessions.pop(sid, None)
+        state = sessions.get(g.sid)
+        if state is not None:
+            g.auth_session = state.copy()
+    if g.auth_session and g.auth_session["user_id"] is not None:
+        g.user = get_db().execute(
+            "SELECT id, username FROM users WHERE id = ?",
+            (g.auth_session["user_id"],),
+        ).fetchone()
+        if g.user is None:
+            remove_session(g.sid)
+            g.auth_session = None
+
+@app.context_processor
+def session_template_data():
+    return {
+        "csrf_token": (g.auth_session["csrf_token"]
+            if g.auth_session else "")
+    }
+
+@app.after_request
+def prevent_sensitive_caching(response):
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+def require_csrf():
+    token = request.form.get("csrf_token", "")
+    if (not g.auth_session or not token or not token.isascii()
+            or not secrets.compare_digest(
+                token, g.auth_session["csrf_token"])):
+        abort(403)
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if request.method == "GET":
+        new_sid = None
+        if g.auth_session is None:
+            new_sid, g.auth_session = create_session()
+        response = app.make_response(render_template("login.html", error=None))
+        if new_sid:
+            set_session_cookie(response, new_sid)
+        return response
+
+    require_csrf()
+    username = request.form.get("username", "").strip()
+    password = request.form.get("password", "")
+    user = get_db().execute(
+        "SELECT id, username, password_hash FROM users WHERE username = ?",
+        (username,),
+    ).fetchone()
+    if (not username or not password or user is None
+         or not check_password_hash(user["password_hash"], password)):
+        return render_template(
+            "login.html", error="Неправильний логін або пароль"
+        ), 401
+
+    remove_session(g.sid)
+    sid, _ = create_session(user["id"])
+    response = redirect(url_for("index"), code=303)
+    set_session_cookie(response, sid)
+    return response
 
 LABELS = {
 'name': 'Ім’я',
@@ -26,7 +127,12 @@ LABELS = {
 }
 
 LIMITS = {'name': 80, 'email': 254, 'quantity': 3, 'topic': 200}
-app.config['DATABASE'] = Path(app.root_path) / 'points.db'
+
+storage_dir = Path(
+    os.getenv("DATA_DIR", str(Path(__file__).resolve().parent / "instance"))
+).resolve()
+storage_dir.mkdir(parents=True, exist_ok=True)
+app.config["DATABASE"] = str(storage_dir / "app.sqlite3")
 
 def login_required(view):
     @wraps(view)
@@ -94,7 +200,7 @@ def form():
     status = 422 if errors else 200
     return render_template('form.html', values=values, errors=errors, labels=LABELS), status
 
-SUBMISSIONS = Path(app.instance_path) / 'submissions'
+SUBMISSIONS = storage_dir / 'submissions'
 
 def save_submission(values):
     SUBMISSIONS.mkdir(parents=True, exist_ok=True)
@@ -121,10 +227,6 @@ def info():
     "Content-Type": "text/plain; charset=utf-8"
     }
 
-#@app.route("/nav")
-#def navigation():
-#    return render_template("navigation.html")
-
 app.jinja_env.autoescape = select_autoescape (["html", "htm", "xml", "j2"])
 @app.route("/hello/<name>")
 def hello(name):
@@ -139,11 +241,7 @@ def templates(filename):
 
 def get_db():
     if 'db' not in g:
-        path = Path(app.config['DATABASE']).resolve()
-        options = {'isolation_level': 'DEFERRED'}
-        if hasattr(sqlite3, 'LEGACY_TRANSACTION_CONTROL'):
-            options['autocommit'] = sqlite3.LEGACY_TRANSACTION_CONTROL
-        db = sqlite3.connect(path.as_uri() + '?mode=rw', uri=True, **options)
+        db = sqlite3.connect(app.config["DATABASE"])        
         try:
             db.row_factory = sqlite3.Row
             db.execute('PRAGMA foreign_keys = ON')
@@ -486,107 +584,8 @@ def records_edit():
         points_rows=points_rows,
     )
 
-COOKIE_NAME = "session_id"
-SESSION_TTL = 30 * 60
-sessions = {}
-sessions_lock = RLock()
-# Лише для локального навчального HTTP; для HTTPS задайте True.
-app.config["SESSION_COOKIE_SECURE"] = False
-
-def create_session(user_id=None):
-    sid = secrets.token_urlsafe(32)
-    state = {
-        "user_id": user_id,
-        "csrf_token": secrets.token_urlsafe(32),
-        "expires_at": time() + SESSION_TTL,
-    }
-    with sessions_lock:
-        sessions[sid] = state
-    return sid, state.copy()
-
-def remove_session(sid):
-    with sessions_lock:
-        sessions.pop(sid, None)
-
-def set_session_cookie(response, sid):
-    response.set_cookie(
-        COOKIE_NAME, sid, max_age=SESSION_TTL,
-        httponly=True, secure=app.config["SESSION_COOKIE_SECURE"],
-        samesite="Lax", path="/",
-    )
-
-@app.before_request
-def load_current_user():
-    g.sid = request.cookies.get(COOKIE_NAME)
-    g.auth_session = None
-    g.user = None
-    now = time()
-    with sessions_lock:
-        expired = [sid for sid, state in sessions.items()
-            if state["expires_at"] <= now]
-
-        for sid in expired:
-            sessions.pop(sid, None)
-        state = sessions.get(g.sid)
-        if state is not None:
-            g.auth_session = state.copy()
-    if g.auth_session and g.auth_session["user_id"] is not None:
-        g.user = get_db().execute(
-            "SELECT id, username FROM users WHERE id = ?",
-            (g.auth_session["user_id"],),
-        ).fetchone()
-        if g.user is None:
-            remove_session(g.sid)
-            g.auth_session = None
-
-@app.context_processor
-def session_template_data():
-    return {
-        "csrf_token": (g.auth_session["csrf_token"]
-            if g.auth_session else "")
-    }
-
-@app.after_request
-def prevent_sensitive_caching(response):
-    response.headers["Cache-Control"] = "no-store"
-    return response
-
-def require_csrf():
-    token = request.form.get("csrf_token", "")
-    if (not g.auth_session or not token or not token.isascii()
-            or not secrets.compare_digest(
-                token, g.auth_session["csrf_token"])):
-        abort(403)
-
-@app.route("/login", methods=["GET", "POST"])
-def login():
-    if request.method == "GET":
-        new_sid = None
-        if g.auth_session is None:
-            new_sid, g.auth_session = create_session()
-        response = app.make_response(render_template("login.html", error=None))
-        if new_sid:
-            set_session_cookie(response, new_sid)
-        return response
-
-    require_csrf()
-    username = request.form.get("username", "").strip()
-    password = request.form.get("password", "")
-    user = get_db().execute(
-        "SELECT id, username, password_hash FROM users WHERE username = ?",
-        (username,),
-    ).fetchone()
-    if (not username or not password or user is None
-         or not check_password_hash(user["password_hash"], password)):
-        return render_template(
-            "login.html", error="Неправильний логін або пароль"
-        ), 401
-
-    remove_session(g.sid)
-    sid, _ = create_session(user["id"])
-    response = redirect(url_for("index"), code=303)
-    set_session_cookie(response, sid)
-    return response
-
 if __name__ == "__main__":
-    app.run(host='0.0.0.0', debug=True)
+    port = int(os.getenv("PORT", "5000"))
+    if not 1 <= port <= 65535:
+        raise ValueError("PORT має належати діапазону 1–65535")
+    app.run(host="0.0.0.0", port=port, debug=False, use_reloader=False)

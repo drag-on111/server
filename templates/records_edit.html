@@ -33,6 +33,7 @@
 
   {% if students %}
     <form method="get" action="{{ url_for('records_edit') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <label for="student_id">Оберіть студента:</label>
       <select id="student_id" name="student_id" onchange="this.form.submit()">
         {% for s in students %}
@@ -97,6 +98,7 @@
                   action="{{ url_for('records_edit') }}"
                   style="display: inline;"
                 >
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                   <input type="hidden" name="action" value="update_point">
                   <input type="hidden" name="student_id" value="{{ student.id }}">
                   <input type="hidden" name="point_id" value="{{ row.point_id }}">
