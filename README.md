@@ -12,9 +12,18 @@ Educational project. Serves only for educational purposes.
 git clone <REPOSITORY_URL>
 cd sim_serv
 ```
-2. Create and run container
+2. Create folder "data" inside "sim_serv" if it didn't showed up and .env
+3. Create and run container
 ```bash
 docker compose up --build -d
+```
+4. Verification 
+```bash
+docker compose ps
+```
+5. Confirm persistence after recreating containers:
+```bash
+docker compose down && docker compose up -d
 ```
 
 ## Routes
