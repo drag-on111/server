@@ -17,33 +17,11 @@ Added text fields for registration form:
 git clone <REPOSITORY_URL>
 cd sim_serv
 ```
-2. Create and activate virtual environment
+2. Create and run container
 ```bash
-python -m venv venv
-# Windows (PowerShell / CMD):
-venv\Scripts\activate
-# Linux / macOS:
-source venv/bin/activate
+docker compose up --build -d
 ```
-3. Install dependencies
-```bash
-pip install -r requirements.txt
-```
-## Launch
-* **Flask**
-```bash
-python app.py
-# or
-py app.py
-```
-By default: 127.0.0.1:5000
-* **Educational HTTP-server**
-```bash
-python simple_server.py
-# or
-py simple_server.py
-```
-By default: 127.0.0.1:8000
+
 ## Routes
 - ***For Flask***
     - '/' - main page

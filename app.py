@@ -14,7 +14,7 @@ import os
 
 
 app = Flask(__name__)
-app.secret_key = os.getenv("SECRET_KEY", "web-test")
+app.secret_key = os.getenv("SECRET_KEY")
 app.config['MAX_CONTENT_LENGTH'] = 16 * 1024
 
 COOKIE_NAME = "session_id"
@@ -48,6 +48,8 @@ def set_session_cookie(response, sid):
 
 @app.before_request
 def load_current_user():
+    if request.path == "/health":
+        return
     g.sid = request.cookies.get(COOKIE_NAME)
     g.auth_session = None
     g.user = None
@@ -70,6 +72,10 @@ def load_current_user():
             remove_session(g.sid)
             g.auth_session = None
 
+@app.get("/health")
+def health():
+    return {"status": "ok"}, 200
+
 @app.context_processor
 def session_template_data():
     return {
@@ -88,6 +94,10 @@ def require_csrf():
             or not secrets.compare_digest(
                 token, g.auth_session["csrf_token"])):
         abort(403)
+
+@app.route("/")
+def index():
+    return render_template("navigation.html")
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
@@ -128,11 +138,10 @@ LABELS = {
 
 LIMITS = {'name': 80, 'email': 254, 'quantity': 3, 'topic': 200}
 
-storage_dir = Path(
-    os.getenv("DATA_DIR", str(Path(__file__).resolve().parent / "instance"))
-).resolve()
+storage_dir = Path(os.environ.get("DATA_DIR", "instance")).resolve()
 storage_dir.mkdir(parents=True, exist_ok=True)
 app.config["DATABASE"] = str(storage_dir / "app.sqlite3")
+app.config["SECRET_KEY"] = os.environ["SECRET_KEY"]
 
 def login_required(view):
     @wraps(view)
@@ -216,10 +225,6 @@ def result():
     values = {field: request.args.get(field, '') for field in LABELS}
     filename = request.args.get('filename', '')
     return render_template('result.html', values=values, filename=filename, labels=LABELS)
-
-@app.route("/")
-def index():
-    return render_template("navigation.html")
 
 @app.route("/info")
 def info():
